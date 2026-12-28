@@ -26,6 +26,7 @@ input[type=file]{width:100%;color:var(--muted);font-size:13px;margin:12px 0}
 .preview{width:100%;max-height:280px;object-fit:contain;border-radius:12px;background:#080e19;display:none}
 .history{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid #26364d;font-size:13px}
 .note{font-size:12px;line-height:1.55;color:var(--muted)}
+.notify-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #26364d;font-size:13px}.notify-row:last-child{border-bottom:0}.notify-row input{width:18px;height:18px;accent-color:#236fdf}.notify-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.notify-actions button{flex:1}
 .status{font-size:12px;color:var(--muted);margin-top:8px}
 footer{text-align:center;color:#657791;font-size:11px;padding:10px 20px}
 @media(min-width:620px){.grid{grid-template-columns:repeat(4,1fr)}}
@@ -70,6 +71,18 @@ footer{text-align:center;color:#657791;font-size:11px;padding:10px 20px}
  <div class="note" id="detailReason" style="margin-top:12px">Mode konservatif: BUY/SELL hanya jika ketiga indikator memberi konfirmasi searah. Analisis menggunakan candle yang sudah ditutup.</div>
  <div class="note" style="margin-top:8px">Skor keselarasan bukan probabilitas kemenangan. Sinyal hanya untuk edukasi dan perlu diuji historis.</div>
 </section>
+<section class="card" id="notificationSettings">
+ <div class="row"><b>Pengaturan notifikasi</b><span class="pill">BUY / SELL otomatis</span></div>
+ <label class="notify-row"><span>Suara notifikasi</span><input type="checkbox" id="notifySound" checked></label>
+ <label class="notify-row"><span>Notifikasi browser</span><input type="checkbox" id="notifyBrowser" checked></label>
+ <label class="notify-row"><span>Notifikasi Telegram</span><input type="checkbox" id="notifyTelegram" checked></label>
+ <div class="notify-actions">
+  <button class="secondary" id="enableBrowser">Aktifkan browser</button>
+  <button class="secondary" id="testSound">Tes suara</button>
+ </div>
+ <div class="status" id="notifyStatus">Notifikasi otomatis siap diatur. Telegram akan aktif setelah Worker diperbarui.</div>
+ <p class="note">Notifikasi hanya diproses untuk sinyal BUY atau SELL dari analisis otomatis pada candle yang sudah tertutup. Analisis manual tidak mengirim notifikasi.</p>
+</section>
 <section class="card">
  <b>Analisis screenshot Stockity</b>
  <p class="note">Pilih gambar grafik dari HP. Versi ini menampilkan dan menyiapkan gambar untuk diperiksa; belum menjalankan pengenalan visual AI otomatis.</p>
@@ -91,7 +104,7 @@ footer{text-align:center;color:#657791;font-size:11px;padding:10px 20px}
 <script>
 const $=id=>document.getElementById(id);
 let candles=[],lastSignal="",historyItems=[];
-let lastClosedCandleKey="",lastHistoryKey="",isLoading=false;
+let lastClosedCandleKey="",lastHistoryKey="",lastNotificationKey="",isLoading=false;
 let lastSuccessfulFetch=0;
 const POLL_MS=10000; // cek data tiap 10 detik; analisis hanya saat candle tertutup baru
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits: n<1?6:2});
@@ -172,6 +185,59 @@ function macdData(vals){
  const histogram=line.map((v,i)=>v-signal[i]);
  return {line:line.at(-1),signal:signal.at(-1),histogram:histogram.at(-1)};
 }
+const NOTIFY_PREF_KEY='cryptoAiSignalNotifyPrefs';
+function readNotifyPrefs(){
+ try{return {...{sound:true,browser:true,telegram:true},...JSON.parse(localStorage.getItem(NOTIFY_PREF_KEY)||'{}')}}catch{return {sound:true,browser:true,telegram:true}}
+}
+function saveNotifyPrefs(){
+ const prefs={sound:$('notifySound').checked,browser:$('notifyBrowser').checked,telegram:$('notifyTelegram').checked};
+ try{localStorage.setItem(NOTIFY_PREF_KEY,JSON.stringify(prefs))}catch{}
+ $('notifyStatus').textContent='Preferensi notifikasi tersimpan di perangkat ini.';
+}
+function playSignalSound(){
+ try{
+  const AudioCtx=window.AudioContext||window.webkitAudioContext;if(!AudioCtx)return;
+  const ctx=new AudioCtx(),osc=ctx.createOscillator(),gain=ctx.createGain();
+  osc.type='sine';osc.frequency.value=880;gain.gain.setValueAtTime(0.0001,ctx.currentTime);gain.gain.exponentialRampToValueAtTime(0.16,ctx.currentTime+0.025);gain.gain.exponentialRampToValueAtTime(0.0001,ctx.currentTime+0.38);
+  osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+0.4);osc.onended=()=>ctx.close();
+ }catch{}
+}
+async function enableBrowserNotifications(){
+ if(!('Notification'in window)){$('notifyStatus').textContent='Browser ini tidak mendukung notifikasi.';return}
+ try{const permission=await Notification.requestPermission();$('notifyStatus').textContent=permission==='granted'?'Izin notifikasi browser berhasil diaktifkan.':permission==='denied'?'Izin ditolak. Ubah izin situs melalui pengaturan browser.':'Izin notifikasi belum diberikan.'}
+ catch(e){$('notifyStatus').textContent='Tidak dapat meminta izin notifikasi: '+e.message}
+}
+async function sendAutomaticSignalNotification(signal,closed,closes){
+ if(signal==='WAIT')return;
+ const prefs=readNotifyPrefs(),marketLabel=$('symbol').value.replace('-','/');
+ const key=$('symbol').value+'_'+closed.t+'_'+signal;
+ if(key===lastNotificationKey)return;
+ lastNotificationKey=key;
+ if(prefs.sound)playSignalSound();
+ if(prefs.browser){
+  if('Notification'in window&&Notification.permission==='granted'){
+   try{new Notification('Crypto AI Signal • '+signal,{body:marketLabel+' • '+fmt(closed.c)+' USD • candle tertutup',tag:key})}catch{}
+  }else if('Notification'in window&&Notification.permission==='default'){
+   $('notifyStatus').textContent='Sinyal '+signal+' terdeteksi. Klik Aktifkan browser untuk memberi izin notifikasi.';
+  }
+ }
+ if(prefs.telegram){
+  $('notifyStatus').textContent='Sinyal '+signal+' terdeteksi. Mengirim verifikasi ke Telegram…';
+  try{
+   const response=await fetch('https://crypto-ai-proxy.ilhamidhamkholid.workers.dev/api/notify',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({symbol:symbols[$('symbol').value],signal,candleTime:Math.floor(closed.t/1000),price:closed.c,closes:closes.slice(-80)})});
+   const result=await response.json().catch(()=>({}));
+   if(!response.ok||result.success!==true)throw new Error(result.error||'HTTP '+response.status);
+   $('notifyStatus').textContent=result.duplicate?'Sinyal sudah pernah dikirim; Telegram tidak mengirim duplikat.':'Notifikasi Telegram berhasil dikirim untuk '+marketLabel+' '+signal+'.';
+  }catch(e){$('notifyStatus').textContent='Notifikasi suara/browser diproses. Telegram belum berhasil: '+e.message+'. Periksa Worker /api/notify.';}
+ }else{$('notifyStatus').textContent='Notifikasi '+signal+' diproses sesuai preferensi.';}
+}
+function initializeNotificationSettings(){
+ const prefs=readNotifyPrefs();$('notifySound').checked=prefs.sound;$('notifyBrowser').checked=prefs.browser;$('notifyTelegram').checked=prefs.telegram;
+ ['notifySound','notifyBrowser','notifyTelegram'].forEach(id=>$(id).addEventListener('change',saveNotifyPrefs));
+ $('enableBrowser').addEventListener('click',enableBrowserNotifications);
+ $('testSound').addEventListener('click',()=>{playSignalSound();$('notifyStatus').textContent='Tes suara diputar.'});
+}
+
 function analyze(manual=false){
  // Candle berjalan dikecualikan. Semua indikator dihitung dari candle yang telah ditutup.
  const closed=candles.slice(0,-1);
@@ -203,6 +269,7 @@ function analyze(manual=false){
  // Simpan maksimal satu catatan per simbol, candle tertutup, dan hasil sinyal.
  const historyKey=candleKey+'_'+signal;
  if(historyKey!==lastHistoryKey){lastHistoryKey=historyKey;addHistory(signal,vals.at(-1));}
+ if(!manual&&signal!=='WAIT')sendAutomaticSignalNotification(signal,closed.at(-1),vals);
  lastSignal=signal;
 }
 function draw(){
@@ -227,6 +294,7 @@ function updateCountdown(){
  const now=new Date(),seconds=now.getSeconds(),remaining=60-seconds;
  $('nextCandle').textContent='Perkiraan pergantian candle dalam 00:'+String(remaining).padStart(2,'0')+' • pemeriksaan data tiap 10 detik';
 }
+initializeNotificationSettings();
 load();
 updateCountdown();
 setInterval(updateCountdown,1000);
