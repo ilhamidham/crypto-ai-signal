@@ -36,14 +36,14 @@ footer{text-align:center;color:#657791;font-size:11px;padding:10px 20px}
 <main class="wrap">
 <section class="card">
  <div class="row"><div><div class="tiny">ASET CRYPTO</div><h2 style="margin:4px 0 0;font-size:19px">Pasar spot</h2></div>
- <select id="symbol"><option value="BTCUSDT">BTC / USDT</option><option value="ETHUSDT">ETH / USDT</option><option value="BNBUSDT">BNB / USDT</option><option value="SOLUSDT">SOL / USDT</option><option value="XRPUSDT">XRP / USDT</option></select></div>
+ <select id="symbol"><option value="BTC-USD">BTC / USD</option><option value="ETH-USD">ETH / USD</option><option value="SOL-USD">SOL / USD</option><option value="XRP-USD">XRP / USD</option></select></div>
  <div class="price" id="price">Memuat harga…</div><div class="row"><span id="change" class="tiny">Mengambil data pasar</span><span class="pill">Timeframe 1 menit</span></div>
  <div class="status" id="connection">Menghubungkan ke sumber data publik Binance…</div>
 </section>
 <section class="card">
  <div class="row"><b>Grafik candlestick</b><button class="secondary" id="refresh">Perbarui</button></div>
  <div class="chartbox"><canvas id="chart" width="700" height="300"></canvas></div>
- <div class="tiny">Data candle 1 menit dari Binance Spot. Harga Stockity dapat berbeda.</div>
+ <div class="tiny">Data candle 1 menit dari Coinbase Exchange. Harga Stockity dapat berbeda.</div>
 </section>
 <section class="card">
  <div class="row"><b>Hasil analisis indikator</b><span class="pill">Aturan teknikal</span></div>
@@ -81,20 +81,25 @@ const $=id=>document.getElementById(id);
 let candles=[],lastSignal="",historyItems=[];
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits: n<1?6:2});
 async function load(){
- const sym=$('symbol').value;
- $('connection').textContent='Mengambil candle dari Binance…';
+ const product=$('symbol').value;
+ $('connection').textContent='Mengambil candle 1 menit dari Coinbase Exchange…';
  try{
-  const r=await fetch(`https://api.binance.com/api/v3/klines?symbol=${sym}&interval=1m&limit=120`);
+  const url=`https://api.exchange.coinbase.com/products/${product}/candles?granularity=60`;
+  const r=await fetch(url,{method:'GET',headers:{'Accept':'application/json'}});
   if(!r.ok) throw new Error('HTTP '+r.status);
   const d=await r.json();
-  candles=d.map(x=>({t:x[0],o:+x[1],h:+x[2],l:+x[3],c:+x[4],v:+x[5]}));
+  if(!Array.isArray(d)||d.length<30) throw new Error('Data candle belum cukup atau pasangan tidak tersedia');
+  candles=d.map(x=>({t:x[0]*1000,l:+x[1],h:+x[2],o:+x[3],c:+x[4],v:+x[5]})).reverse();
   const last=candles.at(-1),prev=candles.at(-2),pct=(last.c-prev.c)/prev.c*100;
-  $('price').textContent=fmt(last.c)+' USDT';
+  $('price').textContent=fmt(last.c)+' USD';
   $('change').textContent=(pct>=0?'+':'')+pct.toFixed(3)+'% pada candle berjalan';
   $('change').style.color=pct>=0?'var(--green)':'var(--red)';
-  $('connection').textContent='Terhubung • '+new Date().toLocaleTimeString('id-ID');
+  $('connection').textContent='Terhubung ke Coinbase Exchange • '+new Date().toLocaleTimeString('id-ID');
   draw();analyze();
- }catch(e){$('connection').textContent='Data gagal dimuat: '+e.message+'. Periksa internet atau coba lagi.';}
+ }catch(e){
+  $('connection').textContent='Data belum dapat diambil dari Coinbase: '+e.message+'. Periksa jaringan atau coba lagi.';
+  $('price').textContent='Data belum tersedia';
+ }
 }
 function ema(vals,p){let k=2/(p+1),out=vals[0];for(let i=1;i<vals.length;i++)out=vals[i]*k+out*(1-k);return out}
 function rsi(vals,p=14){let gains=0,loss=0;for(let i=vals.length-p;i<vals.length;i++){let d=vals[i]-vals[i-1];if(d>0)gains+=d;else loss-=d}if(loss===0)return 100;let rs=(gains/p)/(loss/p);return 100-100/(1+rs)}
