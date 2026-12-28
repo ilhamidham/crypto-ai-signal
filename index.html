@@ -32,7 +32,7 @@ footer{text-align:center;color:#657791;font-size:11px;padding:10px 20px}
 </style>
 </head>
 <body>
-<header><div class="brand"><div class="logo">C</div><div><h1>CRYPTO AI SIGNAL</h1><div class="sub">Asisten analisis teknikal • versi awal</div></div></div></header>
+<header><div class="brand"><div class="logo">C</div><div><h1>CRYPTO AI SIGNAL</h1><div class="sub">Asisten analisis teknikal • mode konservatif</div></div></div></header>
 <main class="wrap">
 <section class="card">
  <div class="row"><div><div class="tiny">ASET CRYPTO</div><h2 style="margin:4px 0 0;font-size:19px">Pasar spot</h2></div>
@@ -43,7 +43,7 @@ footer{text-align:center;color:#657791;font-size:11px;padding:10px 20px}
 <section class="card">
  <div class="row"><b>Grafik candlestick</b><button class="secondary" id="refresh">Perbarui</button></div>
  <div class="chartbox"><canvas id="chart" width="700" height="300"></canvas></div>
- <div class="tiny">Data candle 1 menit dari Bybit Spot melalui Cloudflare. Harga Stockity dapat berbeda.</div>
+ <div class="tiny">Data candle 1 menit dari Bybit Spot melalui Cloudflare. Indikator memakai candle tertutup; harga Stockity dapat berbeda.</div>
 </section>
 <section class="card">
  <div class="row"><b>Hasil analisis indikator</b><span class="pill">Aturan teknikal</span></div>
@@ -56,7 +56,14 @@ footer{text-align:center;color:#657791;font-size:11px;padding:10px 20px}
   <div class="metric"><span class="tiny">EMA 9</span><b id="ema9">—</b></div>
   <div class="metric"><span class="tiny">EMA 21</span><b id="ema21">—</b></div>
  </div>
- <div class="note" style="margin-top:12px">Skor keselarasan indikator bukan probabilitas kemenangan. Sinyal hanya untuk edukasi dan perlu diuji historis.</div>
+ <div class="grid" style="margin-top:10px">
+  <div class="metric"><span class="tiny">Konfirmasi</span><b id="confirm">—</b></div>
+  <div class="metric"><span class="tiny">Arah tren</span><b id="trend">—</b></div>
+  <div class="metric"><span class="tiny">Kekuatan</span><b id="strength">—</b></div>
+  <div class="metric"><span class="tiny">Status candle</span><b id="candleStatus">—</b></div>
+ </div>
+ <div class="note" id="detailReason" style="margin-top:12px">Mode konservatif: BUY/SELL hanya jika ketiga indikator memberi konfirmasi searah. Analisis menggunakan candle yang sudah ditutup.</div>
+ <div class="note" style="margin-top:8px">Skor keselarasan bukan probabilitas kemenangan. Sinyal hanya untuk edukasi dan perlu diuji historis.</div>
 </section>
 <section class="card">
  <b>Analisis screenshot Stockity</b>
@@ -75,7 +82,7 @@ footer{text-align:center;color:#657791;font-size:11px;padding:10px 20px}
  <p class="note">Aplikasi ini bukan penasihat keuangan dan tidak menjamin keuntungan. Crypto berisiko tinggi. Jangan gunakan sinyal ini sebagai satu-satunya dasar transaksi. Uji dahulu dengan simulasi. Aplikasi tidak terhubung ke akun Stockity dan tidak melakukan transaksi otomatis.</p>
 </section>
 </main>
-<footer>Crypto AI Signal • Data Bybit melalui Cloudflare • Data eksternal dapat terputus sewaktu-waktu</footer>
+<footer>Crypto AI Signal • Mode konservatif 3/3 • Data Bybit melalui Cloudflare</footer>
 <script>
 const $=id=>document.getElementById(id);
 let candles=[],lastSignal="",historyItems=[];
@@ -110,20 +117,59 @@ async function load(){
   $('price').textContent='Data belum tersedia';
  }
 }
-function ema(vals,p){let k=2/(p+1),out=vals[0];for(let i=1;i<vals.length;i++)out=vals[i]*k+out*(1-k);return out}
-function rsi(vals,p=14){let gains=0,loss=0;for(let i=vals.length-p;i<vals.length;i++){let d=vals[i]-vals[i-1];if(d>0)gains+=d;else loss-=d}if(loss===0)return 100;let rs=(gains/p)/(loss/p);return 100-100/(1+rs)}
-function macd(vals){let fast=ema(vals.slice(-40),12),slow=ema(vals.slice(-40),26);return fast-slow}
+function emaSeries(vals,p){
+ const k=2/(p+1),out=[];
+ if(!vals.length)return out;
+ let v=vals[0];out.push(v);
+ for(let i=1;i<vals.length;i++){v=vals[i]*k+v*(1-k);out.push(v)}
+ return out;
+}
+function ema(vals,p){const a=emaSeries(vals,p);return a.length?a[a.length-1]:NaN}
+function rsi(vals,p=14){
+ if(vals.length<=p)return NaN;
+ let gain=0,loss=0;
+ for(let i=1;i<=p;i++){const d=vals[i]-vals[i-1];if(d>0)gain+=d;else loss-=d}
+ let avgGain=gain/p,avgLoss=loss/p;
+ for(let i=p+1;i<vals.length;i++){
+  const d=vals[i]-vals[i-1],g=Math.max(d,0),l=Math.max(-d,0);
+  avgGain=((avgGain*(p-1))+g)/p;avgLoss=((avgLoss*(p-1))+l)/p;
+ }
+ if(avgLoss===0)return avgGain===0?50:100;
+ const rs=avgGain/avgLoss;return 100-(100/(1+rs));
+}
+function macdData(vals){
+ const fast=emaSeries(vals,12),slow=emaSeries(vals,26);
+ const line=vals.map((_,i)=>fast[i]-slow[i]);
+ const signal=emaSeries(line,9);
+ const histogram=line.map((v,i)=>v-signal[i]);
+ return {line:line.at(-1),signal:signal.at(-1),histogram:histogram.at(-1)};
+}
 function analyze(){
- if(candles.length<30)return;
- const vals=candles.map(x=>x.c),r=rsi(vals),e9=ema(vals.slice(-50),9),e21=ema(vals.slice(-50),21),m=macd(vals);
- let score=0,reasons=[];
- if(e9>e21){score++;reasons.push('EMA 9 di atas EMA 21')}else{score--;reasons.push('EMA 9 di bawah EMA 21')}
- if(m>0){score++;reasons.push('MACD positif')}else{score--;reasons.push('MACD negatif')}
- if(r>52&&r<70){score++;reasons.push('RSI mendukung momentum naik')}else if(r<48&&r>30){score--;reasons.push('RSI mendukung momentum turun')}else reasons.push('RSI belum memberi konfirmasi kuat');
- const signal=score>=2&&r<70?'BUY':score<=-2&&r>30?'SELL':'WAIT';
+ // Gunakan candle yang sudah selesai agar sinyal tidak berubah-ubah saat candle berjalan.
+ const closed=candles.slice(0,-1);
+ if(closed.length<35)return;
+ const vals=closed.map(x=>x.c),r=rsi(vals,14),e9=ema(vals,9),e21=ema(vals,21),m=macdData(vals);
+ const bullish={ema:e9>e21,macd:m.histogram>0,rsi:r>52&&r<=68};
+ const bearish={ema:e9<e21,macd:m.histogram<0,rsi:r<48&&r>=32};
+ const up=Object.values(bullish).filter(Boolean).length;
+ const down=Object.values(bearish).filter(Boolean).length;
+ const signal=up===3?'BUY':down===3?'SELL':'WAIT';
+ const trend=up>down?'Bullish':down>up?'Bearish':'Sideways';
+ const strength=Math.max(up,down)===3?'Kuat':Math.max(up,down)===2?'Sedang':'Lemah';
+ const reasons=[
+  `EMA 9 ${bullish.ema?'mendukung naik':bearish.ema?'mendukung turun':'belum searah'}`,
+  `MACD histogram ${bullish.macd?'positif':bearish.macd?'negatif':'netral/berlawanan'}`,
+  `RSI ${bullish.rsi?'mendukung momentum naik':bearish.rsi?'mendukung momentum turun':'belum masuk zona konfirmasi'}`
+ ];
  $('signal').textContent=signal;$('signal').className='signal '+signal.toLowerCase();
- $('signalReason').textContent=reasons.join(' • ')+'. Skor keselarasan: '+score+'/3.';
- $('rsi').textContent=r.toFixed(1);$('macd').textContent=m.toFixed(5);$('ema9').textContent=fmt(e9);$('ema21').textContent=fmt(e21);
+ $('signalReason').textContent=signal==='BUY'?'Ketiga indikator mengonfirmasi arah naik.':signal==='SELL'?'Ketiga indikator mengonfirmasi arah turun.':'Belum ada 3 konfirmasi searah. Mode konservatif memilih WAIT.';
+ $('rsi').textContent=Number.isFinite(r)?r.toFixed(1):'—';
+ $('macd').textContent=Number.isFinite(m.histogram)?m.histogram.toFixed(5):'—';
+ $('ema9').textContent=fmt(e9);$('ema21').textContent=fmt(e21);
+ $('confirm').textContent=signal==='BUY'?`${up}/3 naik`:signal==='SELL'?`${down}/3 turun`:`${Math.max(up,down)}/3`;
+ $('trend').textContent=trend;$('strength').textContent=strength;
+ $('candleStatus').textContent='Candle tertutup';
+ $('detailReason').textContent=reasons.join(' • ')+'. Aturan: sinyal BUY/SELL hanya keluar jika EMA, MACD histogram, dan RSI semuanya searah.';
  if(signal!==lastSignal){lastSignal=signal;addHistory(signal,vals.at(-1));}
 }
 function draw(){
