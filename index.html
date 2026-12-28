@@ -44,6 +44,11 @@ footer{text-align:center;color:#657791;font-size:11px;padding:10px 20px}
  <div class="row"><b>Grafik candlestick</b><button class="secondary" id="refresh">Perbarui</button></div>
  <div class="chartbox"><canvas id="chart" width="700" height="300"></canvas></div>
  <div class="tiny">Data candle 1 menit dari Bybit Spot melalui Cloudflare. Indikator memakai candle tertutup; harga Stockity dapat berbeda.</div>
+ <div class="row" style="margin-top:12px;flex-wrap:wrap">
+  <button id="manualAnalyze">Analisis manual</button>
+  <span class="pill" id="autoStatus">Otomatis aktif • menunggu candle baru</span>
+ </div>
+ <div class="status" id="nextCandle">Pergantian candle dalam --:--</div>
 </section>
 <section class="card">
  <div class="row"><b>Hasil analisis indikator</b><span class="pill">Aturan teknikal</span></div>
@@ -86,35 +91,58 @@ footer{text-align:center;color:#657791;font-size:11px;padding:10px 20px}
 <script>
 const $=id=>document.getElementById(id);
 let candles=[],lastSignal="",historyItems=[];
+let lastClosedCandleKey="",lastHistoryKey="",isLoading=false;
+let lastSuccessfulFetch=0;
+const POLL_MS=10000; // cek data tiap 10 detik; analisis hanya saat candle tertutup baru
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits: n<1?6:2});
-async function load(){
- const product=$('symbol').value;
- $('connection').textContent='Mengambil candle 1 menit melalui Cloudflare…';
+const symbols={'BTC-USD':'BTCUSDT','ETH-USD':'ETHUSDT','SOL-USD':'SOLUSDT','XRP-USD':'XRPUSDT'};
+
+async function load({manual=false}={}){
+ if(isLoading)return;
+ isLoading=true;
+ if(manual){$('manualAnalyze').disabled=true;$('manualAnalyze').textContent='Menganalisis…';}
+ $('connection').textContent=manual?'Menjalankan analisis manual melalui Cloudflare…':'Memeriksa data pasar terbaru melalui Cloudflare…';
  try{
-  const symbols={'BTC-USD':'BTCUSDT','ETH-USD':'ETHUSDT','SOL-USD':'SOLUSDT','XRP-USD':'XRPUSDT'};
-  const marketSymbol=symbols[product];
+  const marketSymbol=symbols[$('symbol').value];
   const url=`https://crypto-ai-proxy.ilhamidhamkholid.workers.dev/api/klines?symbol=${marketSymbol}&interval=1m&limit=100`;
-  const r=await fetch(url,{method:'GET',headers:{'Accept':'application/json'}});
-  if(!r.ok) throw new Error('Server Cloudflare HTTP '+r.status);
+  const r=await fetch(url,{method:'GET',headers:{'Accept':'application/json'},cache:'no-store'});
+  if(!r.ok)throw new Error('Server Cloudflare HTTP '+r.status);
   const d=await r.json();
-  if(!d || d.success!==true || !Array.isArray(d.candles)) {
-   throw new Error(d?.error || d?.detail || 'Format data dari server tidak sesuai');
-  }
-  if(d.candles.length<30) throw new Error('Data candle belum cukup');
-  candles=d.candles.map(x=>{
+  if(!d||d.success!==true||!Array.isArray(d.candles))throw new Error(d?.error||d?.detail||'Format data dari server tidak sesuai');
+  const normalized=d.candles.map(x=>{
    const rawTime=Number(x.time);
    return {t:rawTime<1e12?rawTime*1000:rawTime,l:Number(x.low),h:Number(x.high),o:Number(x.open),c:Number(x.close),v:Number(x.volume)};
   }).filter(x=>Number.isFinite(x.t)&&Number.isFinite(x.o)&&Number.isFinite(x.h)&&Number.isFinite(x.l)&&Number.isFinite(x.c)).sort((a,b)=>a.t-b.t);
-  if(candles.length<30) throw new Error('Data candle tidak valid atau belum cukup');
-  const last=candles.at(-1),prev=candles.at(-2),pct=(last.c-prev.c)/prev.c*100;
+  if(normalized.length<36)throw new Error('Data candle belum cukup untuk menghitung indikator');
+  candles=normalized;
+  const last=candles.at(-1),prev=candles.at(-2),pct=prev.c?(last.c-prev.c)/prev.c*100:0;
   $('price').textContent=fmt(last.c)+' USD';
   $('change').textContent=(pct>=0?'+':'')+pct.toFixed(3)+'% pada candle berjalan';
   $('change').style.color=pct>=0?'var(--green)':'var(--red)';
   $('connection').textContent='Terhubung ke Bybit melalui Cloudflare • '+new Date().toLocaleTimeString('id-ID');
-  draw();analyze();
+  lastSuccessfulFetch=Date.now();
+  draw();
+
+  // Bybit mengirim candle paling akhir yang masih berjalan. Analisis memakai candle sebelumnya yang sudah tertutup.
+  const closed=candles.slice(0,-1);
+  const closedKey=$('symbol').value+'_'+closed.at(-1).t;
+  if(manual){
+   analyze(true);
+   $('autoStatus').textContent='Otomatis aktif • analisis manual selesai';
+  }else if(closedKey!==lastClosedCandleKey){
+   lastClosedCandleKey=closedKey;
+   analyze(false);
+   $('autoStatus').textContent='Otomatis aktif • candle baru dianalisis';
+  }else{
+   $('autoStatus').textContent='Otomatis aktif • menunggu candle berikutnya';
+  }
  }catch(e){
   $('connection').textContent='Data belum dapat diambil melalui Cloudflare: '+e.message+'. Periksa server atau coba lagi.';
-  $('price').textContent='Data belum tersedia';
+  $('autoStatus').textContent='Otomatis aktif • menunggu koneksi';
+  if(!candles.length)$('price').textContent='Data belum tersedia';
+ }finally{
+  isLoading=false;
+  if(manual){$('manualAnalyze').disabled=false;$('manualAnalyze').textContent='Analisis manual';}
  }
 }
 function emaSeries(vals,p){
@@ -144,8 +172,8 @@ function macdData(vals){
  const histogram=line.map((v,i)=>v-signal[i]);
  return {line:line.at(-1),signal:signal.at(-1),histogram:histogram.at(-1)};
 }
-function analyze(){
- // Gunakan candle yang sudah selesai agar sinyal tidak berubah-ubah saat candle berjalan.
+function analyze(manual=false){
+ // Candle berjalan dikecualikan. Semua indikator dihitung dari candle yang telah ditutup.
  const closed=candles.slice(0,-1);
  if(closed.length<35)return;
  const vals=closed.map(x=>x.c),r=rsi(vals,14),e9=ema(vals,9),e21=ema(vals,21),m=macdData(vals);
@@ -170,7 +198,12 @@ function analyze(){
  $('trend').textContent=trend;$('strength').textContent=strength;
  $('candleStatus').textContent='Candle tertutup';
  $('detailReason').textContent=reasons.join(' • ')+'. Aturan: sinyal BUY/SELL hanya keluar jika EMA, MACD histogram, dan RSI semuanya searah.';
- if(signal!==lastSignal){lastSignal=signal;addHistory(signal,vals.at(-1));}
+ const candleKey=$('symbol').value+'_'+closed.at(-1).t;
+ $('autoStatus').textContent=manual?'Otomatis aktif • analisis manual selesai':'Otomatis aktif • candle baru dianalisis';
+ // Simpan maksimal satu catatan per simbol, candle tertutup, dan hasil sinyal.
+ const historyKey=candleKey+'_'+signal;
+ if(historyKey!==lastHistoryKey){lastHistoryKey=historyKey;addHistory(signal,vals.at(-1));}
+ lastSignal=signal;
 }
 function draw(){
  const c=$('chart'),ctx=c.getContext('2d'),w=c.width,h=c.height;ctx.clearRect(0,0,w,h);
@@ -183,11 +216,20 @@ function draw(){
 }
 function addHistory(s,p){let item={s,p,t:new Date().toLocaleTimeString('id-ID')};historyItems.unshift(item);historyItems=historyItems.slice(0,15);renderHistory();}
 function renderHistory(){$('history').innerHTML=historyItems.length?historyItems.map(x=>`<div class="history"><span class="${x.s.toLowerCase()}"><b>${x.s}</b> · ${fmt(x.p)}</span><span class="muted">${x.t}</span></div>`).join(''):'<div class="tiny" style="padding:12px 0">Belum ada riwayat analisis.</div>'}
-$('symbol').addEventListener('change',load);$('refresh').addEventListener('click',load);
-$('clearHistory').addEventListener('click',()=>{historyItems=[];renderHistory()});
+$('symbol').addEventListener('change',()=>{lastClosedCandleKey='';lastHistoryKey='';load();});
+$('refresh').addEventListener('click',()=>load({manual:true}));
+$('manualAnalyze').addEventListener('click',()=>load({manual:true}));
+$('clearHistory').addEventListener('click',()=>{historyItems=[];lastHistoryKey='';renderHistory()});
 $('shot').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const u=URL.createObjectURL(f);$('preview').src=u;$('preview').style.display='block';$('shotStatus').textContent='Gambar siap ditinjau. Analisis AI visual otomatis belum aktif.';});
 $('clearShot').addEventListener('click',()=>{$('shot').value='';$('preview').removeAttribute('src');$('preview').style.display='none';$('shotStatus').textContent='Belum ada gambar dipilih.';});
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
-load();setInterval(load,60000);
+function updateCountdown(){
+ const now=new Date(),seconds=now.getSeconds(),remaining=60-seconds;
+ $('nextCandle').textContent='Perkiraan pergantian candle dalam 00:'+String(remaining).padStart(2,'0')+' • pemeriksaan data tiap 10 detik';
+}
+load();
+updateCountdown();
+setInterval(updateCountdown,1000);
+setInterval(()=>load(),POLL_MS);
 </script>
 </body></html>
