@@ -38,12 +38,12 @@ footer{text-align:center;color:#657791;font-size:11px;padding:10px 20px}
  <div class="row"><div><div class="tiny">ASET CRYPTO</div><h2 style="margin:4px 0 0;font-size:19px">Pasar spot</h2></div>
  <select id="symbol"><option value="BTC-USD">BTC / USD</option><option value="ETH-USD">ETH / USD</option><option value="SOL-USD">SOL / USD</option><option value="XRP-USD">XRP / USD</option></select></div>
  <div class="price" id="price">Memuat harga…</div><div class="row"><span id="change" class="tiny">Mengambil data pasar</span><span class="pill">Timeframe 1 menit</span></div>
- <div class="status" id="connection">Menghubungkan ke sumber data publik Binance…</div>
+ <div class="status" id="connection">Menghubungkan ke server Crypto AI…</div>
 </section>
 <section class="card">
  <div class="row"><b>Grafik candlestick</b><button class="secondary" id="refresh">Perbarui</button></div>
  <div class="chartbox"><canvas id="chart" width="700" height="300"></canvas></div>
- <div class="tiny">Data candle 1 menit dari Coinbase Exchange. Harga Stockity dapat berbeda.</div>
+ <div class="tiny">Data candle 1 menit dari Bybit Spot melalui Cloudflare. Harga Stockity dapat berbeda.</div>
 </section>
 <section class="card">
  <div class="row"><b>Hasil analisis indikator</b><span class="pill">Aturan teknikal</span></div>
@@ -75,29 +75,38 @@ footer{text-align:center;color:#657791;font-size:11px;padding:10px 20px}
  <p class="note">Aplikasi ini bukan penasihat keuangan dan tidak menjamin keuntungan. Crypto berisiko tinggi. Jangan gunakan sinyal ini sebagai satu-satunya dasar transaksi. Uji dahulu dengan simulasi. Aplikasi tidak terhubung ke akun Stockity dan tidak melakukan transaksi otomatis.</p>
 </section>
 </main>
-<footer>Crypto AI Signal • Prototipe lokal • Data eksternal dapat terputus sewaktu-waktu</footer>
+<footer>Crypto AI Signal • Data Bybit melalui Cloudflare • Data eksternal dapat terputus sewaktu-waktu</footer>
 <script>
 const $=id=>document.getElementById(id);
 let candles=[],lastSignal="",historyItems=[];
 const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits: n<1?6:2});
 async function load(){
  const product=$('symbol').value;
- $('connection').textContent='Mengambil candle 1 menit dari Coinbase Exchange…';
+ $('connection').textContent='Mengambil candle 1 menit melalui Cloudflare…';
  try{
-  const url=`https://api.exchange.coinbase.com/products/${product}/candles?granularity=60`;
+  const symbols={'BTC-USD':'BTCUSDT','ETH-USD':'ETHUSDT','SOL-USD':'SOLUSDT','XRP-USD':'XRPUSDT'};
+  const marketSymbol=symbols[product];
+  const url=`https://crypto-ai-proxy.ilhamidhamkholid.workers.dev/api/klines?symbol=${marketSymbol}&interval=1m&limit=100`;
   const r=await fetch(url,{method:'GET',headers:{'Accept':'application/json'}});
-  if(!r.ok) throw new Error('HTTP '+r.status);
+  if(!r.ok) throw new Error('Server Cloudflare HTTP '+r.status);
   const d=await r.json();
-  if(!Array.isArray(d)||d.length<30) throw new Error('Data candle belum cukup atau pasangan tidak tersedia');
-  candles=d.map(x=>({t:x[0]*1000,l:+x[1],h:+x[2],o:+x[3],c:+x[4],v:+x[5]})).reverse();
+  if(!d || d.success!==true || !Array.isArray(d.candles)) {
+   throw new Error(d?.error || d?.detail || 'Format data dari server tidak sesuai');
+  }
+  if(d.candles.length<30) throw new Error('Data candle belum cukup');
+  candles=d.candles.map(x=>{
+   const rawTime=Number(x.time);
+   return {t:rawTime<1e12?rawTime*1000:rawTime,l:Number(x.low),h:Number(x.high),o:Number(x.open),c:Number(x.close),v:Number(x.volume)};
+  }).filter(x=>Number.isFinite(x.t)&&Number.isFinite(x.o)&&Number.isFinite(x.h)&&Number.isFinite(x.l)&&Number.isFinite(x.c)).sort((a,b)=>a.t-b.t);
+  if(candles.length<30) throw new Error('Data candle tidak valid atau belum cukup');
   const last=candles.at(-1),prev=candles.at(-2),pct=(last.c-prev.c)/prev.c*100;
   $('price').textContent=fmt(last.c)+' USD';
   $('change').textContent=(pct>=0?'+':'')+pct.toFixed(3)+'% pada candle berjalan';
   $('change').style.color=pct>=0?'var(--green)':'var(--red)';
-  $('connection').textContent='Terhubung ke Coinbase Exchange • '+new Date().toLocaleTimeString('id-ID');
+  $('connection').textContent='Terhubung ke Bybit melalui Cloudflare • '+new Date().toLocaleTimeString('id-ID');
   draw();analyze();
  }catch(e){
-  $('connection').textContent='Data belum dapat diambil dari Coinbase: '+e.message+'. Periksa jaringan atau coba lagi.';
+  $('connection').textContent='Data belum dapat diambil melalui Cloudflare: '+e.message+'. Periksa server atau coba lagi.';
   $('price').textContent='Data belum tersedia';
  }
 }
