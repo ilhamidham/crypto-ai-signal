@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
+<meta name="description" content="Crypto AI Signal - dashboard analisis teknikal Crypto">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Crypto AI Signal</title>
+<style>
+:root{--bg:#080e19;--panel:#111b2b;--panel2:#172337;--line:#26364d;--txt:#edf4ff;--muted:#91a2bb;--green:#27d49a;--red:#ff647c;--yellow:#f5c45e;--blue:#75a7ff}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(180deg,#0b1424,#080e19 45%);color:var(--txt);font:15px system-ui,-apple-system,Segoe UI,sans-serif;padding-bottom:28px}
+header{padding:20px 17px 14px;position:sticky;top:0;background:#0b1424ee;backdrop-filter:blur(12px);z-index:3;border-bottom:1px solid #203047}
+.brand{display:flex;align-items:center;gap:11px}.logo{width:40px;height:40px;border-radius:13px;background:linear-gradient(135deg,#1cc995,#2677e8);display:grid;place-items:center;font-weight:900;color:#06121b;font-size:20px}
+h1{font-size:18px;margin:0}.sub{font-size:12px;color:var(--muted);margin-top:2px}
+.wrap{max-width:760px;margin:auto;padding:14px}.card{background:linear-gradient(145deg,#121e30,#0f1928);border:1px solid var(--line);border-radius:18px;padding:15px;margin-bottom:13px;box-shadow:0 10px 28px #0002}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}.muted{color:var(--muted)}.tiny{font-size:12px;color:var(--muted)}.price{font-size:29px;font-weight:750;letter-spacing:-1px;margin:8px 0 2px}.pill{border:1px solid var(--line);border-radius:30px;padding:7px 10px;background:#17263a;color:var(--txt);font-size:12px}
+select,button{font:inherit}select{background:#17263a;color:var(--txt);border:1px solid var(--line);padding:10px;border-radius:11px;max-width:100%}
+button{border:0;border-radius:12px;padding:11px 14px;background:#236fdf;color:white;font-weight:700;cursor:pointer}
+button.secondary{background:#1b2a40;color:var(--txt);border:1px solid var(--line)}button:disabled{opacity:.55}
+.signal{font-size:32px;font-weight:900;letter-spacing:1px}.buy{color:var(--green)}.sell{color:var(--red)}.wait{color:var(--yellow)}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.metric{background:#172438;border:1px solid #26364d;border-radius:13px;padding:11px}.metric b{display:block;font-size:18px;margin-top:5px}
+.chartbox{height:220px;width:100%;position:relative}.chartbox canvas{width:100%;height:100%}
+.actions{display:flex;gap:8px;flex-wrap:wrap}.actions button{flex:1;min-width:105px}
+input[type=file]{width:100%;color:var(--muted);font-size:13px;margin:12px 0}
+.preview{width:100%;max-height:280px;object-fit:contain;border-radius:12px;background:#080e19;display:none}
+.history{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid #26364d;font-size:13px}
+.note{font-size:12px;line-height:1.55;color:var(--muted)}
+.status{font-size:12px;color:var(--muted);margin-top:8px}
+footer{text-align:center;color:#657791;font-size:11px;padding:10px 20px}
+@media(min-width:620px){.grid{grid-template-columns:repeat(4,1fr)}}
+</style>
+</head>
+<body>
+<header><div class="brand"><div class="logo">C</div><div><h1>CRYPTO AI SIGNAL</h1><div class="sub">Asisten analisis teknikal • versi awal</div></div></div></header>
+<main class="wrap">
+<section class="card">
+ <div class="row"><div><div class="tiny">ASET CRYPTO</div><h2 style="margin:4px 0 0;font-size:19px">Pasar spot</h2></div>
+ <select id="symbol"><option value="BTCUSDT">BTC / USDT</option><option value="ETHUSDT">ETH / USDT</option><option value="BNBUSDT">BNB / USDT</option><option value="SOLUSDT">SOL / USDT</option><option value="XRPUSDT">XRP / USDT</option></select></div>
+ <div class="price" id="price">Memuat harga…</div><div class="row"><span id="change" class="tiny">Mengambil data pasar</span><span class="pill">Timeframe 1 menit</span></div>
+ <div class="status" id="connection">Menghubungkan ke sumber data publik Binance…</div>
+</section>
+<section class="card">
+ <div class="row"><b>Grafik candlestick</b><button class="secondary" id="refresh">Perbarui</button></div>
+ <div class="chartbox"><canvas id="chart" width="700" height="300"></canvas></div>
+ <div class="tiny">Data candle 1 menit dari Binance Spot. Harga Stockity dapat berbeda.</div>
+</section>
+<section class="card">
+ <div class="row"><b>Hasil analisis indikator</b><span class="pill">Aturan teknikal</span></div>
+ <div id="signal" class="signal wait" style="margin-top:12px">WAIT</div>
+ <div class="tiny" id="signalReason">Menunggu data candle yang cukup…</div>
+ <div style="height:12px"></div>
+ <div class="grid">
+  <div class="metric"><span class="tiny">RSI (14)</span><b id="rsi">—</b></div>
+  <div class="metric"><span class="tiny">MACD</span><b id="macd">—</b></div>
+  <div class="metric"><span class="tiny">EMA 9</span><b id="ema9">—</b></div>
+  <div class="metric"><span class="tiny">EMA 21</span><b id="ema21">—</b></div>
+ </div>
+ <div class="note" style="margin-top:12px">Skor keselarasan indikator bukan probabilitas kemenangan. Sinyal hanya untuk edukasi dan perlu diuji historis.</div>
+</section>
+<section class="card">
+ <b>Analisis screenshot Stockity</b>
+ <p class="note">Pilih gambar grafik dari HP. Versi ini menampilkan dan menyiapkan gambar untuk diperiksa; belum menjalankan pengenalan visual AI otomatis.</p>
+ <input id="shot" type="file" accept="image/*" capture="environment">
+ <img id="preview" class="preview" alt="Pratinjau screenshot">
+ <div class="actions"><button class="secondary" id="clearShot">Hapus gambar</button></div>
+ <div class="status" id="shotStatus">Belum ada gambar dipilih.</div>
+</section>
+<section class="card">
+ <div class="row"><b>Riwayat sinyal</b><button class="secondary" id="clearHistory">Hapus</button></div>
+ <div id="history"><div class="tiny" style="padding:12px 0">Belum ada riwayat analisis.</div></div>
+</section>
+<section class="card">
+ <b>Catatan penggunaan</b>
+ <p class="note">Aplikasi ini bukan penasihat keuangan dan tidak menjamin keuntungan. Crypto berisiko tinggi. Jangan gunakan sinyal ini sebagai satu-satunya dasar transaksi. Uji dahulu dengan simulasi. Aplikasi tidak terhubung ke akun Stockity dan tidak melakukan transaksi otomatis.</p>
+</section>
+</main>
+<footer>Crypto AI Signal • Prototipe lokal • Data eksternal dapat terputus sewaktu-waktu</footer>
+<script>
+const $=id=>document.getElementById(id);
+let candles=[],lastSignal="",historyItems=[];
+const fmt=n=>Number(n).toLocaleString('en-US',{maximumFractionDigits: n<1?6:2});
+async function load(){
+ const sym=$('symbol').value;
+ $('connection').textContent='Mengambil candle dari Binance…';
+ try{
+  const r=await fetch(`https://api.binance.com/api/v3/klines?symbol=${sym}&interval=1m&limit=120`);
+  if(!r.ok) throw new Error('HTTP '+r.status);
+  const d=await r.json();
+  candles=d.map(x=>({t:x[0],o:+x[1],h:+x[2],l:+x[3],c:+x[4],v:+x[5]}));
+  const last=candles.at(-1),prev=candles.at(-2),pct=(last.c-prev.c)/prev.c*100;
+  $('price').textContent=fmt(last.c)+' USDT';
+  $('change').textContent=(pct>=0?'+':'')+pct.toFixed(3)+'% pada candle berjalan';
+  $('change').style.color=pct>=0?'var(--green)':'var(--red)';
+  $('connection').textContent='Terhubung • '+new Date().toLocaleTimeString('id-ID');
+  draw();analyze();
+ }catch(e){$('connection').textContent='Data gagal dimuat: '+e.message+'. Periksa internet atau coba lagi.';}
+}
+function ema(vals,p){let k=2/(p+1),out=vals[0];for(let i=1;i<vals.length;i++)out=vals[i]*k+out*(1-k);return out}
+function rsi(vals,p=14){let gains=0,loss=0;for(let i=vals.length-p;i<vals.length;i++){let d=vals[i]-vals[i-1];if(d>0)gains+=d;else loss-=d}if(loss===0)return 100;let rs=(gains/p)/(loss/p);return 100-100/(1+rs)}
+function macd(vals){let fast=ema(vals.slice(-40),12),slow=ema(vals.slice(-40),26);return fast-slow}
+function analyze(){
+ if(candles.length<30)return;
+ const vals=candles.map(x=>x.c),r=rsi(vals),e9=ema(vals.slice(-50),9),e21=ema(vals.slice(-50),21),m=macd(vals);
+ let score=0,reasons=[];
+ if(e9>e21){score++;reasons.push('EMA 9 di atas EMA 21')}else{score--;reasons.push('EMA 9 di bawah EMA 21')}
+ if(m>0){score++;reasons.push('MACD positif')}else{score--;reasons.push('MACD negatif')}
+ if(r>52&&r<70){score++;reasons.push('RSI mendukung momentum naik')}else if(r<48&&r>30){score--;reasons.push('RSI mendukung momentum turun')}else reasons.push('RSI belum memberi konfirmasi kuat');
+ const signal=score>=2&&r<70?'BUY':score<=-2&&r>30?'SELL':'WAIT';
+ $('signal').textContent=signal;$('signal').className='signal '+signal.toLowerCase();
+ $('signalReason').textContent=reasons.join(' • ')+'. Skor keselarasan: '+score+'/3.';
+ $('rsi').textContent=r.toFixed(1);$('macd').textContent=m.toFixed(5);$('ema9').textContent=fmt(e9);$('ema21').textContent=fmt(e21);
+ if(signal!==lastSignal){lastSignal=signal;addHistory(signal,vals.at(-1));}
+}
+function draw(){
+ const c=$('chart'),ctx=c.getContext('2d'),w=c.width,h=c.height;ctx.clearRect(0,0,w,h);
+ if(!candles.length)return;
+ const data=candles.slice(-55),min=Math.min(...data.map(x=>x.l)),max=Math.max(...data.map(x=>x.h)),pad=(max-min)*.12||1,lo=min-pad,hi=max+pad;
+ ctx.strokeStyle='#26364d';ctx.lineWidth=1;
+ for(let i=0;i<5;i++){let y=15+i*(h-30)/4;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();}
+ const y=v=>h-18-(v-lo)/(hi-lo)*(h-36),step=w/data.length;
+ data.forEach((d,i)=>{let x=i*step+step/2,up=d.c>=d.o,col=up?'#27d49a':'#ff647c';ctx.strokeStyle=col;ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(x,y(d.h));ctx.lineTo(x,y(d.l));ctx.stroke();let top=y(Math.max(d.o,d.c)),bot=y(Math.min(d.o,d.c));ctx.fillRect(x-step*.28,top,step*.56,Math.max(2,bot-top));});
+}
+function addHistory(s,p){let item={s,p,t:new Date().toLocaleTimeString('id-ID')};historyItems.unshift(item);historyItems=historyItems.slice(0,15);renderHistory();}
+function renderHistory(){$('history').innerHTML=historyItems.length?historyItems.map(x=>`<div class="history"><span class="${x.s.toLowerCase()}"><b>${x.s}</b> · ${fmt(x.p)}</span><span class="muted">${x.t}</span></div>`).join(''):'<div class="tiny" style="padding:12px 0">Belum ada riwayat analisis.</div>'}
+$('symbol').addEventListener('change',load);$('refresh').addEventListener('click',load);
+$('clearHistory').addEventListener('click',()=>{historyItems=[];renderHistory()});
+$('shot').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const u=URL.createObjectURL(f);$('preview').src=u;$('preview').style.display='block';$('shotStatus').textContent='Gambar siap ditinjau. Analisis AI visual otomatis belum aktif.';});
+$('clearShot').addEventListener('click',()=>{$('shot').value='';$('preview').removeAttribute('src');$('preview').style.display='none';$('shotStatus').textContent='Belum ada gambar dipilih.';});
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+load();setInterval(load,60000);
+</script>
+</body></html>

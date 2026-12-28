@@ -1,0 +1,9 @@
+{
+  "name": "Crypto AI Signal",
+  "short_name": "Crypto Signal",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#080e19",
+  "theme_color": "#0b1220",
+  "description": "Dashboard analisis teknikal Crypto"
+}
